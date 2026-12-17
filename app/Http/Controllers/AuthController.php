@@ -7,6 +7,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class AuthController extends Controller
@@ -71,6 +73,67 @@ class AuthController extends Controller
         return back()
             ->withErrors(['email' => 'Email atau password tidak sesuai.'])
             ->onlyInput('email');
+    }
+
+    public function firebaseLogin(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'id_token' => ['required', 'string'],
+        ]);
+
+        $apiKey = config('firebase.api_key');
+
+        if (! $apiKey) {
+            return back()->withErrors(['email' => 'Login Google belum dikonfigurasi (FIREBASE_API_KEY kosong).']);
+        }
+
+        $response = Http::asJson()->post('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='.$apiKey, [
+            'idToken' => $validated['id_token'],
+        ]);
+
+        if (! $response->ok()) {
+            return back()->withErrors(['email' => 'Gagal memverifikasi akun Google. Silakan coba lagi.']);
+        }
+
+        $firebaseUser = $response->json('users.0');
+
+        if (! $firebaseUser || empty($firebaseUser['email'])) {
+            return back()->withErrors(['email' => 'Data akun Google tidak valid.']);
+        }
+
+        $firebaseUid = $firebaseUser['localId'] ?? null;
+        $email = $firebaseUser['email'];
+        $name = $firebaseUser['displayName'] ?? Str::before($email, '@');
+        $avatar = $firebaseUser['photoUrl'] ?? null;
+        $emailVerified = (bool) ($firebaseUser['emailVerified'] ?? false);
+
+        $user = User::query()->where('firebase_uid', $firebaseUid)->first();
+
+        if (! $user) {
+            $user = User::query()->where('email', $email)->first();
+        }
+
+        if ($user) {
+            $user->forceFill([
+                'firebase_uid' => $user->firebase_uid ?: $firebaseUid,
+                'avatar_url' => $avatar ?: $user->avatar_url,
+                'email_verified_at' => $user->email_verified_at ?: ($emailVerified ? now() : null),
+            ])->save();
+        } else {
+            $user = User::query()->create([
+                'name' => $name,
+                'email' => $email,
+                'firebase_uid' => $firebaseUid,
+                'avatar_url' => $avatar,
+                'password' => null,
+                'email_verified_at' => $emailVerified ? now() : null,
+            ]);
+        }
+
+        Auth::login($user, true);
+        $request->session()->regenerate();
+
+        return redirect()->intended(route('dashboard'))->with('success', 'Berhasil masuk dengan Google.');
     }
 
     public function logout(Request $request): RedirectResponse
