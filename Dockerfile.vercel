@@ -22,4 +22,4 @@ RUN sed -i 's/->withMiddleware(function (Middleware $middleware): void {/&\n    
 RUN printf '<VirtualHost *:*>\n DocumentRoot /var/www/html/public\n <Directory /var/www/html/public>\n  AllowOverride All\n  Require all granted\n  FallbackResource /index.php\n </Directory>\n</VirtualHost>\n' > /etc/apache2/sites-available/000-default.conf
 RUN mkdir -p storage/app/public storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache
-CMD sed -i "s/^Listen 80$/Listen ${PORT:-10000}/" /etc/apache2/ports.conf && php artisan storage:link --force && php artisan migrate --force && apache2-foreground
+CMD sed -i "s/^Listen 80$/Listen ${PORT:-80}/" /etc/apache2/ports.conf && php artisan storage:link --force && php artisan migrate --force && apache2-foreground
